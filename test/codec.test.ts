@@ -130,3 +130,37 @@ test("fromMessage builds from a PolyglotMessage and continues the trace", () => 
   assert.equal(env.trace_id, "carry-over");
   assert.equal(env.meta.queue, "orders");
 });
+
+// --- ADR-0045: a lone surrogate escape in any string is undecodable ------------------------------
+
+const BS = String.fromCharCode(92);
+const loneSurrogateBody = (inner: string): string =>
+  `{"job":"urn:x","attempts":0,"trace_id":"t","meta":{"schema_version":1},"data":${inner}}`;
+
+test("decode: a lone surrogate escape in a data value, a member name or a known member is undecodable", () => {
+  const bodies = [
+    loneSurrogateBody(`{"a":"${BS}ud800"}`),
+    loneSurrogateBody(`{"a":"${BS}udc00"}`),
+    loneSurrogateBody(`{"${BS}ud800":1}`),
+    loneSurrogateBody(`{"a":"${BS}uD83D${BS}u0041"}`),
+    loneSurrogateBody(`{"a":"${BS}ude00${BS}ud83d"}`),
+    loneSurrogateBody(`{"a":"${BS}ud83d${BS}ud83d${BS}ude00"}`),
+    `{"job":"urn:${BS}ud800","data":{}}`,
+    `{"job":"urn:x","trace_id":"${BS}udfff","data":{}}`,
+    `{"job":"urn:x","unknown":["${BS}ud800"],"data":{}}`,
+  ];
+  for (const body of bodies) {
+    assert.deepEqual(EnvelopeCodec.decode(body), {}, body);
+  }
+});
+
+test("decode: valid surrogate pairs, an escaped backslash and the boundary code units still decode", () => {
+  const pair = EnvelopeCodec.decode(loneSurrogateBody(`{"a":"${BS}ud83d${BS}ude00","b":"${BS}uD83D${BS}uDE00"}`));
+  assert.deepEqual(pair.data, { a: "\u{1F600}", b: "\u{1F600}" });
+  const escaped = EnvelopeCodec.decode(loneSurrogateBody(`{"a":"${BS}${BS}ud800"}`));
+  assert.deepEqual(escaped.data, { a: `${BS}ud800` });
+  const boundary = EnvelopeCodec.decode(loneSurrogateBody(`{"a":"${BS}ud7ff${BS}ue000"}`));
+  assert.deepEqual(boundary.data, { a: "퟿" });
+  const raw = EnvelopeCodec.decode(loneSurrogateBody(`{"a":"\u{1F600}"}`));
+  assert.deepEqual(raw.data, { a: "\u{1F600}" });
+});
