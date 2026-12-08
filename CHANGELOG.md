@@ -9,6 +9,19 @@ The envelope wire format is versioned separately by `meta.schema_version`
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-05
+
+### Changed
+- **Decode: a lone surrogate escape is poison (ADR-0045; conformance 1.13.0 `identity_verdict`).** A body that carries,
+  in any JSON string (an object member name or a value, at any depth: `data`, `job`, `trace_id`, `meta.id`, an
+  unknown member), a `\uXXXX` escape for a surrogate that is not part of a valid high+low pair (`"\ud800"`,
+  `"\udc00"`, a high followed by anything but a low) is no longer accepted and carried unchanged: `classifyBody`
+  returns `poison` and `EnvelopeCodec.decode` returns `{}` (so `EnvelopeCodec.accepts` fails), the same verdict as
+  Rust, .NET and PHP (RFC 7493 section 2.1). Valid pairs (either hex case), the boundary code units `\ud7ff` /
+  `\ue000`, an escaped backslash (`"\\ud800"`) and a raw non-BMP character are unaffected. A consumer that parked
+  such a body on a handler now routes it to the poison path. No wire or envelope change (`schema_version` stays 1).
+- Vendored conformance suite bumped to 1.13.0; the runner expects the 127 `identity_verdict` cases.
+
 ## [1.15.0] - 2026-11-11
 
 ### Added

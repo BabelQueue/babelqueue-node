@@ -121,6 +121,35 @@ export const FORBIDDEN_KEY_WARNING_CODE = "BABELQUEUE_FORBIDDEN_KEY";
 /** The `process.emitWarning` code used when a non-string `job` is ignored on decode (ADR-0032 section 6). */
 export const NON_STRING_JOB_WARNING_CODE = "BABELQUEUE_NON_STRING_JOB";
 
+/**
+ * Whether the JSON text carries, in any string (a member name or a value, at any depth), a `\uXXXX` escape for a
+ * surrogate code unit that is not part of a valid pair (ADR-0045; RFC 7493 section 2.1). A valid pair is a high
+ * surrogate escape immediately followed by a low surrogate escape; hex digits are case-insensitive; an escaped
+ * backslash (`\\ud800`) is not an escape start. Expects syntactically valid JSON, where a backslash occurs only
+ * inside a string, so a plain left-to-right scan is string-aware.
+ */
+export function hasLoneSurrogateEscape(raw: string): boolean {
+  let i = raw.indexOf("\\");
+  while (i !== -1) {
+    if (raw[i + 1] !== "u") {
+      i = raw.indexOf("\\", i + 2);
+      continue;
+    }
+    const unit = parseInt(raw.slice(i + 2, i + 6), 16);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      if (raw[i + 6] !== "\\" || raw[i + 7] !== "u") return true;
+      const low = parseInt(raw.slice(i + 8, i + 12), 16);
+      if (!(low >= 0xdc00 && low <= 0xdfff)) return true;
+      i = raw.indexOf("\\", i + 12);
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return true;
+    } else {
+      i = raw.indexOf("\\", i + 6);
+    }
+  }
+  return false;
+}
+
 /** Non-canonical top-level keys (message-envelope.md §10). */
 const FORBIDDEN_TOP_LEVEL_KEYS = ["timestamp"] as const;
 
@@ -338,7 +367,8 @@ export const EnvelopeCodec = {
   },
 
   /**
-   * Parse a raw JSON body. Returns `{}` for malformed or non-object input (call
+   * Parse a raw JSON body. Returns `{}` for malformed or non-object input, or for a body with a lone
+   * surrogate `\uXXXX` escape in any string, name or value (ADR-0045; call
    * {@link EnvelopeCodec.accepts} before trusting it). Resolves the `urn` inbound
    * alias into `job` (ADR-0031 (c)): a missing, empty or ASCII-whitespace-only `job`
    * (space, `\t`, `\n`, `\v`, `\f`, `\r`) counts as absent and the URN is read from `urn`;
@@ -355,6 +385,10 @@ export const EnvelopeCodec = {
     try {
       parsed = JSON.parse(raw);
     } catch {
+      return {};
+    }
+    // ADR-0045: a lone surrogate escape in any string makes the body undecodable (poison), like malformed JSON.
+    if (typeof raw === "string" && hasLoneSurrogateEscape(raw)) {
       return {};
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {

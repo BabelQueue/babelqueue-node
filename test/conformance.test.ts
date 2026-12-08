@@ -1464,8 +1464,8 @@ for (const c of otelSections.identity_verdict.cases) {
   }));
 }
 
-test("identity_verdict: the section holds the 97 cases of conformance v1.7.0 or later", () => {
-  assert.equal(otelSections.identity_verdict.cases.length, 97);
+test("identity_verdict: the section holds the 127 cases of conformance v1.13.0 or later", () => {
+  assert.equal(otelSections.identity_verdict.cases.length, 127);
 });
 
 test("classifyBody: a poison verdict carries a cause, an ok verdict carries none", () => {
@@ -1534,7 +1534,9 @@ test("classifyBody never throws, including on a deeply nested or lone-surrogate 
   const nested = `{"job":"urn:x","x":${"[".repeat(5000)}${"]".repeat(5000)}}`;
   assert.equal(classifyBody(nested).verdict, "ok");
   assert.equal(classifyBody(`{"job":"urn:x","x":${"[".repeat(20000)}${"]".repeat(20000)}}`).verdict, "poison");
-  assert.equal(classifyBody('{"job":"urn:x","\\ud800":1}').verdict, "ok");
+  // ADR-0045: a lone surrogate escape (even in a member name) is poison; a valid pair and an escaped backslash are ok.
+  assert.equal(classifyBody('{"job":"urn:x","\\ud800":1}').verdict, "poison");
+  assert.equal(classifyBody('{"job":"urn:x","\\ud83d\\ude00":1,"\\\\ud800":2}').verdict, "ok");
   assert.equal(classifyBody(undefined as unknown as string).verdict, "poison");
 });
 

@@ -18,6 +18,8 @@
  *    finite doubles. Member names are case-sensitive and every occurrence of a duplicated key is checked
  *    (`JSON.parse` would keep only the last, so this is a dedicated scanner); any other member is only checked for
  *    syntax;
+ *  - a string (an object member name or a value, at any depth) carries a `\uXXXX` escape for a surrogate that is not
+ *    part of a valid high+low pair (ADR-0045, RFC 7493 section 2.1; `\\ud800`, an escaped backslash, is fine);
  *  - it nests deeper than 10000 levels (the top-level object is level 1; `MAX_DEPTH`). The limit is specific to the
  *    Node core: Go accepts the same 10000, PHP 511, Java 256, .NET 64, and Python depends on the interpreter, so a body
  *    nested between 65 and 10000 levels can differ across SDKs (ADR-0036 decision 4, "SDK note", owner decision
@@ -174,7 +176,18 @@ class Scanner {
       if (c === "\\") {
         const e = this.s[this.i + 1];
         if (e === "u") {
-          if (!/^[0-9a-fA-F]{4}$/.test(this.s.slice(this.i + 2, this.i + 6))) reject("invalid \\u escape.");
+          const hex = this.s.slice(this.i + 2, this.i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) reject("invalid \\u escape.");
+          const unit = parseInt(hex, 16);
+          if (unit >= 0xd800 && unit <= 0xdbff) {
+            // ADR-0045: a high surrogate escape must be immediately followed by a low surrogate escape.
+            if (!/^\\u[dD][c-fC-F][0-9a-fA-F]{2}$/.test(this.s.slice(this.i + 6, this.i + 12))) {
+              reject("lone surrogate escape in a string.");
+            }
+            this.i += 12;
+            continue;
+          }
+          if (unit >= 0xdc00 && unit <= 0xdfff) reject("lone surrogate escape in a string.");
           this.i += 6;
           continue;
         }
