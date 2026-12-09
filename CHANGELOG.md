@@ -9,6 +9,22 @@ The envelope wire format is versioned separately by `meta.schema_version`
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-09
+
+### Changed
+- **Encode: an unpaired surrogate is refused (ADR-0045, encode side; same as Java 1.17.0 `Json.writeString`).**
+  `EnvelopeCodec.encode` now throws `BabelQueueError` when any string in the envelope (an object member name or a
+  value, at any depth) holds an unpaired surrogate code unit (`"\ud800"`, a lone low surrogate), instead of
+  writing a lone `\uXXXX` escape that every conformant decoder treats as poison. Valid pairs (`"😀"`), the
+  boundary code units and a literal backslash followed by `ud800` are unaffected. A producer that relied on the
+  old output must sanitise such strings first. Decode is unchanged. No wire or envelope change
+  (`schema_version` stays 1).
+
+### Added
+- `hasLoneSurrogateEscape(raw)` is exported from the package root. It is the same raw-text scan `decode` uses to
+  refuse a lone `\uD800`-`\uDFFF` escape (ADR-0045), so a transport that unwraps a body before decoding (the Azure
+  Service Bus legacy quoted body) can apply the identical check instead of keeping its own copy.
+
 ## [1.16.0] - 2026-12-05
 
 ### Changed

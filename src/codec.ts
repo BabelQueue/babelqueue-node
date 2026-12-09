@@ -357,13 +357,21 @@ export const EnvelopeCodec = {
    * the other SDK cores. Non-canonical keys (message-envelope.md §10) are never
    * written: if the caller put one on the envelope (top-level `timestamp` or `urn`,
    * `meta.max_retries|attempts|source|ts`) this throws {@link InvalidEnvelopeKeyError}
-   * and produces no output (ADR-0031 (b)). Decode, by contrast, still drops them with a
-   * warning. The second parameter is deprecated and ignored.
+   * and produces no output (ADR-0031 (b)). A string (or member name) holding an unpaired surrogate
+   * code unit also throws {@link BabelQueueError} (ADR-0045). Decode, by contrast, still drops the
+   * non-canonical keys with a warning. The second parameter is deprecated and ignored.
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- deprecated, kept for source compatibility
   encode(envelope: Envelope, _options?: EncodeOptions): string {
     assertEncodable(envelope);
-    return JSON.stringify(envelope);
+    const json = JSON.stringify(envelope);
+    // ADR-0045 (encode side): a JS string can hold an unpaired surrogate, which has no UTF-8 form. Well-formed
+    // JSON.stringify writes it as a lone `\uXXXX` escape (in a value or a member name, at any depth); refuse it
+    // instead of emitting a body every conformant decoder treats as poison. Valid pairs stay raw and pass.
+    if (hasLoneSurrogateEscape(json)) {
+      throw new BabelQueueError("Cannot encode a string with an unpaired surrogate (ADR-0045).");
+    }
+    return json;
   },
 
   /**
