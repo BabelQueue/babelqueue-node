@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   BabelQueueError,
   EnvelopeCodec,
+  hasLoneSurrogateEscape,
   SCHEMA_VERSION,
   SOURCE_LANG,
 } from "../src/index.js";
@@ -201,4 +202,12 @@ test("encode: valid pairs, boundary code units and a literal backslash-u text st
   assert.equal(back.data.high, "\ue000");
   assert.equal(back.data.text, "\\ud800");
   assert.equal(EnvelopeCodec.accepts(EnvelopeCodec.decode(raw)), true);
+});
+
+test("hasLoneSurrogateEscape is exported from the package root (ADR-0045)", () => {
+  assert.equal(hasLoneSurrogateEscape('{"a":"\\ud800"}'), true);
+  assert.equal(hasLoneSurrogateEscape('{"a":"\\udc00"}'), true);
+  assert.equal(hasLoneSurrogateEscape('{"a":"\\ud83d\\ude00"}'), false);
+  assert.equal(hasLoneSurrogateEscape('{"a":"\\\\ud800"}'), false);
+  assert.equal(hasLoneSurrogateEscape('{"a":"plain"}'), false);
 });

@@ -20,6 +20,11 @@ The envelope wire format is versioned separately by `meta.schema_version`
   old output must sanitise such strings first. Decode is unchanged. No wire or envelope change
   (`schema_version` stays 1).
 
+### Added
+- `hasLoneSurrogateEscape(raw)` is exported from the package root. It is the same raw-text scan `decode` uses to
+  refuse a lone `\uD800`-`\uDFFF` escape (ADR-0045), so a transport that unwraps a body before decoding (the Azure
+  Service Bus legacy quoted body) can apply the identical check instead of keeping its own copy.
+
 ## [1.16.0] - 2026-12-05
 
 ### Changed
