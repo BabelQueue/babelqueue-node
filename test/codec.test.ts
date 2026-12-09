@@ -164,3 +164,41 @@ test("decode: valid surrogate pairs, an escaped backslash and the boundary code 
   const raw = EnvelopeCodec.decode(loneSurrogateBody(`{"a":"\u{1F600}"}`));
   assert.deepEqual(raw.data, { a: "\u{1F600}" });
 });
+
+// --- ADR-0045 (encode side): an unpaired surrogate is refused -------------------------------------
+
+test("encode: an unpaired surrogate in a value, a member name or a nested array throws", () => {
+  const lone = ["\ud800", "\udc00", "a\ud83dz", "\ud83d"];
+  for (const bad of lone) {
+    const asValue = EnvelopeCodec.make("urn:babel:t", { k: bad });
+    assert.throws(() => EnvelopeCodec.encode(asValue), BabelQueueError, `value ${JSON.stringify(bad)}`);
+
+    const asKey = EnvelopeCodec.make("urn:babel:t", { [bad]: 1 });
+    assert.throws(() => EnvelopeCodec.encode(asKey), BabelQueueError, `key ${JSON.stringify(bad)}`);
+
+    const nested = EnvelopeCodec.make("urn:babel:t", { a: { b: [1, { c: bad }] } });
+    assert.throws(() => EnvelopeCodec.encode(nested), BabelQueueError, `nested ${JSON.stringify(bad)}`);
+  }
+  const inTrace = EnvelopeCodec.make("urn:babel:t", {}, { traceId: "t\ud800" });
+  assert.throws(() => EnvelopeCodec.encode(inTrace), BabelQueueError);
+});
+
+test("encode: valid pairs, boundary code units and a literal backslash-u text still encode", () => {
+  const env = EnvelopeCodec.make("urn:babel:t", {
+    emoji: "😀",
+    pair: "\ud83d\ude00",
+    low: "\ud7ff",
+    high: "\ue000",
+    text: "\\ud800",
+    "😀": 1,
+  });
+  const raw = EnvelopeCodec.encode(env);
+  assert.ok(raw.includes("😀"));
+  const back = JSON.parse(raw) as { data: Record<string, unknown> };
+  assert.equal(back.data.emoji, "😀");
+  assert.equal(back.data.pair, "😀");
+  assert.equal(back.data.low, "\ud7ff");
+  assert.equal(back.data.high, "\ue000");
+  assert.equal(back.data.text, "\\ud800");
+  assert.equal(EnvelopeCodec.accepts(EnvelopeCodec.decode(raw)), true);
+});
